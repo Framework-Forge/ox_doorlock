@@ -581,33 +581,54 @@ RegisterNUICallback('exit', function(_, cb)
 	SetNuiFocus(false, false)
 end)
 
-local function openUi(id)
-	if source == '' or isAddingDoorlock then return end
+local openingAdmin = false
 
-	if not NuiHasLoaded then
-		NuiHasLoaded = true
+local function openUi(id, isActive, checkPermission)
+    if isAddingDoorlock or openingAdmin then return 'O editor de trancas está ocupado.' end
+    if type(doors) ~= 'table' then return 'As trancas ainda estão sincronizando. Tente novamente.' end
 
-		SendNuiMessage(json.encode({
-			action = 'updateDoorData',
-			data = doors
-		}, { with_hole = false }))
-		Wait(100)
+    openingAdmin = true
+    local ok, result = pcall(function()
+        if checkPermission then
+            local allowed = pr_lib.callback.await('ox_doorlock:canOpenAdmin', 4000)
+            if not isActive() then return false end
+            if allowed ~= true then return 'O acesso administrativo às trancas não foi autorizado.' end
+        end
 
-		SendNUIMessage({
-			action = 'setSoundFiles',
-			data = pr_lib.callback.await('ox_doorlock:getSounds', false)
-		})
-	end
+        if not NuiHasLoaded then
+            local sounds = pr_lib.callback.await('ox_doorlock:getSounds', 3000)
+            if not isActive() then return false end
+            if type(sounds) ~= 'table' then return 'Não foi possível carregar os sons das trancas.' end
 
-	SetNuiFocus(true, true)
-	SendNuiMessage(json.encode({
-		action = 'setVisible',
-		data = id
-	}))
+            SendNuiMessage(json.encode({ action = 'updateDoorData', data = doors }, { with_hole = false }))
+            SendNUIMessage({ action = 'setSoundFiles', data = sounds })
+            NuiHasLoaded = true
+        end
+
+        if not isActive() or isAddingDoorlock then return false end
+        SetNuiFocusKeepInput(false)
+        SetNuiFocus(true, true)
+        SendNuiMessage(json.encode({ action = 'setVisible', data = id }))
+        return true
+    end)
+    openingAdmin = false
+    if not ok then
+        print(('[ox_doorlock] Falha ao abrir o editor: %s'):format(result))
+        return false
+    end
+    return result
 end
 
 RegisterNetEvent('ox_doorlock:triggeredCommand', function(closest)
-	openUi(closest and ClosestDoor?.id or nil)
+    if source ~= 65535 then return end
+    local result = openUi(closest and ClosestDoor and ClosestDoor.id or nil, function() return true end)
+    if type(result) == 'string' then pr_lib.notify.Notify({ description = result, type = 'error' }) end
+end)
+
+exports('OpenForgeBossAdminPanel', function(_, isActive, finish)
+    if GetInvokingResource() ~= 'forge-boss' then return false end
+    CreateThread(function() finish(openUi(nil, isActive, true)) end)
+    return true
 end)
 
 CreateThread(function()

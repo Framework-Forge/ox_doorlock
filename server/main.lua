@@ -541,8 +541,22 @@ pr_lib.callback.register('ox_doorlock:getDoors', function()
     return doors, sounds
 end)
 
+local function canManageDoorlock(source)
+    if type(source) ~= 'number' or source <= 0 then return false end
+    local allowed = IsPlayerAceAllowed(source, 'command.doorlock')
+    return allowed == true or allowed == 1
+end
+
+exports('CanOpenForgeBossPanel', function(source)
+    return GetInvokingResource() == 'forge-boss' and isLoaded and canManageDoorlock(source)
+end)
+
+pr_lib.callback.register('ox_doorlock:canOpenAdmin', function(source)
+    return isLoaded and canManageDoorlock(source)
+end)
+
 RegisterNetEvent('ox_doorlock:editDoorlock', function(id, data)
-    if IsPlayerAceAllowed(source, 'command.doorlock') then
+    if canManageDoorlock(source) then
         if data then
             if not data.coords then
                 local double = data.doors
@@ -582,7 +596,7 @@ RegisterNetEvent('ox_doorlock:breakLockpick', function()
 end)
 
 RegisterNetEvent('ox_doorlock:teleportToDoor', function(id)
-    if not IsPlayerAceAllowed(source, 'command.doorlock') then
+    if not canManageDoorlock(source) then
         return
     end
 
@@ -604,8 +618,13 @@ pr_lib.addCommand('doorlock', {
             optional = true,
         },
     },
-    restricted = Config.CommandPrincipal
+    access = 'admin',
+    restricted = Config.CommandPrincipal,
+    ace = 'command.doorlock',
+    canAccess = canManageDoorlock,
+    suggestionAccess = canManageDoorlock,
 }, function(source, args)
+    if not isLoaded or not canManageDoorlock(source) then return end
     TriggerClientEvent('ox_doorlock:triggeredCommand', source, args.closest)
 end)
 
@@ -618,6 +637,7 @@ function GetNameFromDoor(name)
 end
 
 RegisterNetEvent('ox_doorlock:RemoveDoorlock', function(name)
+    if not GetInvokingResource() and not canManageDoorlock(source) then return end
     local doorData = GetNameFromDoor(name)
 
     if doorData and #doorData > 0 then
